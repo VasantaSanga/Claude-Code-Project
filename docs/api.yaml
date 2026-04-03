@@ -1,0 +1,1846 @@
+openapi: 3.0.3
+info:
+  title: BookShelf API
+  version: 1.0.0
+  description: |
+    Personal library management REST API. Catalog books, organize collections,
+    and track reading progress.
+
+    All endpoints return JSON. Successful responses are wrapped in a `data`
+    envelope; errors use an `error` envelope.
+
+servers:
+  - url: http://localhost:3000/api
+    description: Local development server
+
+tags:
+  - name: Authors
+    description: Author management
+  - name: Books
+    description: Book management
+  - name: Collections
+    description: Collection management
+  - name: Search
+    description: Unified search across all resource types
+  - name: Stats
+    description: Aggregate library statistics
+
+# ──────────────────────────────────────────────────────────────────────────────
+# Reusable components
+# ──────────────────────────────────────────────────────────────────────────────
+components:
+
+  # ── Parameters ──────────────────────────────────────────────────────────────
+  parameters:
+    PageParam:
+      name: page
+      in: query
+      description: Page number (1-based)
+      schema:
+        type: integer
+        minimum: 1
+        default: 1
+
+    PerPageParam:
+      name: per_page
+      in: query
+      description: Items per page (1–100)
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 100
+        default: 20
+
+    SortOrderParam:
+      name: sort_order
+      in: query
+      description: Sort direction
+      schema:
+        type: string
+        enum: [asc, desc]
+        default: asc
+
+    AuthorIdPath:
+      name: id
+      in: path
+      required: true
+      description: Author ID
+      schema:
+        type: integer
+
+    BookIdPath:
+      name: id
+      in: path
+      required: true
+      description: Book ID
+      schema:
+        type: integer
+
+    CollectionIdPath:
+      name: id
+      in: path
+      required: true
+      description: Collection ID
+      schema:
+        type: integer
+
+  # ── Schemas ──────────────────────────────────────────────────────────────────
+  schemas:
+
+    PaginationMeta:
+      type: object
+      required: [page, per_page, total_items, total_pages]
+      properties:
+        page:
+          type: integer
+          example: 1
+        per_page:
+          type: integer
+          example: 20
+        total_items:
+          type: integer
+          example: 42
+        total_pages:
+          type: integer
+          example: 3
+
+    BookSummary:
+      type: object
+      required: [id, title, genre, date_added]
+      properties:
+        id:
+          type: integer
+          example: 7
+        title:
+          type: string
+          example: "One Hundred Years of Solitude"
+        genre:
+          type: string
+          example: "Fiction"
+        published_year:
+          type: integer
+          nullable: true
+          example: 1967
+        date_added:
+          type: string
+          format: date-time
+          example: "2026-03-15T10:22:00.000Z"
+
+    Author:
+      type: object
+      required: [id, first_name, last_name, created_at, updated_at, book_count]
+      properties:
+        id:
+          type: integer
+          example: 1
+        first_name:
+          type: string
+          example: "Gabriel"
+        last_name:
+          type: string
+          example: "García Márquez"
+        bio:
+          type: string
+          nullable: true
+          example: "Colombian novelist and Nobel Prize laureate."
+        birth_year:
+          type: integer
+          nullable: true
+          example: 1927
+        death_year:
+          type: integer
+          nullable: true
+          example: 2014
+        website:
+          type: string
+          format: uri
+          nullable: true
+          example: "https://example.com/garcia-marquez"
+        created_at:
+          type: string
+          format: date-time
+          example: "2026-01-10T08:00:00.000Z"
+        updated_at:
+          type: string
+          format: date-time
+          example: "2026-03-01T12:30:00.000Z"
+        book_count:
+          type: integer
+          description: Number of books associated with this author (computed, never stored)
+          example: 5
+
+    AuthorDetail:
+      allOf:
+        - $ref: '#/components/schemas/Author'
+        - type: object
+          required: [recent_books]
+          properties:
+            recent_books:
+              type: array
+              description: Last 5 books by this author, ordered by date_added descending
+              items:
+                $ref: '#/components/schemas/BookSummary'
+
+    CreateAuthorBody:
+      type: object
+      required: [first_name, last_name]
+      properties:
+        first_name:
+          type: string
+          minLength: 1
+          maxLength: 100
+          example: "Gabriel"
+        last_name:
+          type: string
+          minLength: 1
+          maxLength: 100
+          example: "García Márquez"
+        bio:
+          type: string
+          maxLength: 2000
+          nullable: true
+          example: "Colombian novelist and Nobel Prize laureate."
+        birth_year:
+          type: integer
+          nullable: true
+          description: Must be ≤ current year
+          example: 1927
+        death_year:
+          type: integer
+          nullable: true
+          description: Must be ≥ birth_year if both are provided
+          example: 2014
+        website:
+          type: string
+          format: uri
+          nullable: true
+          example: "https://example.com"
+
+    UpdateAuthorBody:
+      type: object
+      description: All fields are optional; only provided fields are updated
+      properties:
+        first_name:
+          type: string
+          minLength: 1
+          maxLength: 100
+          example: "Gabriel"
+        last_name:
+          type: string
+          minLength: 1
+          maxLength: 100
+          example: "García Márquez"
+        bio:
+          type: string
+          maxLength: 2000
+          nullable: true
+        birth_year:
+          type: integer
+          nullable: true
+          description: Must be ≤ current year
+        death_year:
+          type: integer
+          nullable: true
+          description: Must be ≥ birth_year if both are provided
+        website:
+          type: string
+          format: uri
+          nullable: true
+
+    Book:
+      type: object
+      required: [id, title, author_id, genre, language, read_status, date_added, created_at, updated_at]
+      properties:
+        id:
+          type: integer
+          example: 7
+        title:
+          type: string
+          example: "One Hundred Years of Solitude"
+        isbn:
+          type: string
+          nullable: true
+          description: Valid ISBN-13 (13 digits, valid check digit)
+          example: "9780060883287"
+        author_id:
+          type: integer
+          example: 1
+        author_name:
+          type: string
+          description: "Author's full name (first_name + last_name)"
+          example: "Gabriel García Márquez"
+        published_year:
+          type: integer
+          nullable: true
+          example: 1967
+        genre:
+          type: string
+          enum:
+            - Fiction
+            - Non-Fiction
+            - Science Fiction
+            - Fantasy
+            - Mystery
+            - Thriller
+            - Romance
+            - Horror
+            - Biography
+            - History
+            - Science
+            - Philosophy
+            - Self-Help
+            - Business
+            - Technology
+            - Poetry
+            - Children
+            - Young Adult
+            - Graphic Novel
+            - Other
+          example: "Fiction"
+        description:
+          type: string
+          nullable: true
+          example: "The multi-generational story of the Buendía family."
+        page_count:
+          type: integer
+          nullable: true
+          minimum: 1
+          example: 417
+        language:
+          type: string
+          description: ISO 639-1 language code
+          default: "en"
+          example: "es"
+        rating:
+          type: number
+          nullable: true
+          minimum: 0
+          maximum: 5
+          multipleOf: 0.5
+          description: Rating in 0.5 increments (0, 0.5, 1.0 … 5.0)
+          example: 4.5
+        read_status:
+          type: string
+          enum: [unread, reading, read]
+          default: "unread"
+          example: "read"
+        date_added:
+          type: string
+          format: date-time
+          example: "2026-03-15T10:22:00.000Z"
+        created_at:
+          type: string
+          format: date-time
+          example: "2026-03-15T10:22:00.000Z"
+        updated_at:
+          type: string
+          format: date-time
+          example: "2026-03-15T10:22:00.000Z"
+
+    BookDetail:
+      allOf:
+        - $ref: '#/components/schemas/Book'
+        - type: object
+          required: [author]
+          properties:
+            author:
+              $ref: '#/components/schemas/Author'
+
+    CreateBookBody:
+      type: object
+      required: [title, author_id, genre]
+      properties:
+        title:
+          type: string
+          minLength: 1
+          maxLength: 300
+          example: "One Hundred Years of Solitude"
+        isbn:
+          type: string
+          nullable: true
+          description: Must be a valid ISBN-13 (13 digits, valid check digit), unique across all books
+          example: "9780060883287"
+        author_id:
+          type: integer
+          description: Must reference an existing author
+          example: 1
+        published_year:
+          type: integer
+          nullable: true
+          minimum: 1000
+          description: Must be between 1000 and the current year
+          example: 1967
+        genre:
+          type: string
+          enum:
+            - Fiction
+            - Non-Fiction
+            - Science Fiction
+            - Fantasy
+            - Mystery
+            - Thriller
+            - Romance
+            - Horror
+            - Biography
+            - History
+            - Science
+            - Philosophy
+            - Self-Help
+            - Business
+            - Technology
+            - Poetry
+            - Children
+            - Young Adult
+            - Graphic Novel
+            - Other
+          example: "Fiction"
+        description:
+          type: string
+          nullable: true
+          maxLength: 5000
+        page_count:
+          type: integer
+          nullable: true
+          minimum: 1
+          example: 417
+        language:
+          type: string
+          description: ISO 639-1 language code
+          default: "en"
+          example: "es"
+        rating:
+          type: number
+          nullable: true
+          minimum: 0
+          maximum: 5
+          multipleOf: 0.5
+          example: 4.5
+        read_status:
+          type: string
+          enum: [unread, reading, read]
+          default: "unread"
+
+    UpdateBookBody:
+      type: object
+      description: All fields optional; only provided fields are updated
+      properties:
+        title:
+          type: string
+          minLength: 1
+          maxLength: 300
+        isbn:
+          type: string
+          nullable: true
+        author_id:
+          type: integer
+        published_year:
+          type: integer
+          nullable: true
+          minimum: 1000
+        genre:
+          type: string
+          enum:
+            - Fiction
+            - Non-Fiction
+            - Science Fiction
+            - Fantasy
+            - Mystery
+            - Thriller
+            - Romance
+            - Horror
+            - Biography
+            - History
+            - Science
+            - Philosophy
+            - Self-Help
+            - Business
+            - Technology
+            - Poetry
+            - Children
+            - Young Adult
+            - Graphic Novel
+            - Other
+        description:
+          type: string
+          nullable: true
+          maxLength: 5000
+        page_count:
+          type: integer
+          nullable: true
+          minimum: 1
+        language:
+          type: string
+        rating:
+          type: number
+          nullable: true
+          minimum: 0
+          maximum: 5
+          multipleOf: 0.5
+        read_status:
+          type: string
+          enum: [unread, reading, read]
+
+    Collection:
+      type: object
+      required: [id, name, is_public, book_count, created_at, updated_at]
+      properties:
+        id:
+          type: integer
+          example: 3
+        name:
+          type: string
+          example: "Summer Reading 2026"
+        description:
+          type: string
+          nullable: true
+          example: "Books I plan to read this summer."
+        is_public:
+          type: boolean
+          default: false
+          example: true
+        book_count:
+          type: integer
+          description: Number of books in this collection (computed)
+          example: 12
+        created_at:
+          type: string
+          format: date-time
+          example: "2026-01-05T09:00:00.000Z"
+        updated_at:
+          type: string
+          format: date-time
+          example: "2026-03-20T14:00:00.000Z"
+
+    CollectionBookItem:
+      allOf:
+        - $ref: '#/components/schemas/Book'
+        - type: object
+          required: [position]
+          properties:
+            position:
+              type: integer
+              description: 1-based position within the collection
+              example: 2
+
+    CollectionDetail:
+      allOf:
+        - $ref: '#/components/schemas/Collection'
+        - type: object
+          required: [books]
+          properties:
+            books:
+              type: array
+              description: Books in the collection ordered by position
+              items:
+                $ref: '#/components/schemas/CollectionBookItem'
+
+    CreateCollectionBody:
+      type: object
+      required: [name]
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 200
+          description: Must be unique across all collections
+          example: "Summer Reading 2026"
+        description:
+          type: string
+          nullable: true
+          maxLength: 1000
+          example: "Books I plan to read this summer."
+        is_public:
+          type: boolean
+          default: false
+          example: true
+
+    UpdateCollectionBody:
+      type: object
+      description: All fields optional; only provided fields are updated
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 200
+          description: Must be unique across all collections
+        description:
+          type: string
+          nullable: true
+          maxLength: 1000
+        is_public:
+          type: boolean
+
+    AddBookToCollectionBody:
+      type: object
+      required: [book_id]
+      properties:
+        book_id:
+          type: integer
+          description: ID of the book to add. Must reference an existing book not already in the collection.
+          example: 42
+
+    ReorderBooksBody:
+      type: object
+      required: [book_ids]
+      properties:
+        book_ids:
+          type: array
+          items:
+            type: integer
+          description: |
+            New order for books in the collection. Must contain exactly the same
+            set of book IDs currently in the collection — no additions, removals,
+            or duplicates. Position is assigned by array index (first = position 1).
+          example: [42, 17, 3, 88]
+
+    StatsResult:
+      type: object
+      properties:
+        total_books:
+          type: integer
+          example: 142
+        total_authors:
+          type: integer
+          example: 47
+        total_collections:
+          type: integer
+          example: 8
+        books_by_status:
+          type: object
+          properties:
+            read:
+              type: integer
+              example: 89
+            reading:
+              type: integer
+              example: 12
+            unread:
+              type: integer
+              example: 41
+        books_by_genre:
+          type: array
+          description: All genres with at least 1 book, sorted by count descending
+          items:
+            type: object
+            properties:
+              genre:
+                type: string
+                example: "Fiction"
+              count:
+                type: integer
+                example: 34
+        books_by_year:
+          type: array
+          description: Last 10 years with at least 1 book, sorted by year descending
+          items:
+            type: object
+            properties:
+              year:
+                type: integer
+                example: 2024
+              count:
+                type: integer
+                example: 15
+        top_authors:
+          type: array
+          description: Top 10 authors by book count, sorted by count descending
+          items:
+            type: object
+            properties:
+              author_id:
+                type: integer
+                example: 1
+              author_name:
+                type: string
+                example: "Stephen King"
+              book_count:
+                type: integer
+                example: 12
+        average_rating:
+          type: number
+          nullable: true
+          description: Average rating across rated books only, rounded to 1 decimal
+          example: 3.7
+        total_pages:
+          type: integer
+          example: 48291
+        average_pages_per_book:
+          type: integer
+          nullable: true
+          example: 340
+        language_distribution:
+          type: array
+          description: All languages present, sorted by count descending
+          items:
+            type: object
+            properties:
+              language:
+                type: string
+                example: "en"
+              count:
+                type: integer
+                example: 120
+
+    SearchResult:
+      type: object
+      properties:
+        data:
+          type: object
+          properties:
+            books:
+              type: array
+              items:
+                $ref: '#/components/schemas/Book'
+            authors:
+              type: array
+              items:
+                $ref: '#/components/schemas/Author'
+            collections:
+              type: array
+              items:
+                $ref: '#/components/schemas/Collection'
+        meta:
+          type: object
+          required: [query, total_results, counts]
+          properties:
+            query:
+              type: string
+              example: "garcía"
+            total_results:
+              type: integer
+              example: 7
+            counts:
+              type: object
+              properties:
+                books:
+                  type: integer
+                  example: 4
+                authors:
+                  type: integer
+                  example: 2
+                collections:
+                  type: integer
+                  example: 1
+
+  # ── Reusable responses ───────────────────────────────────────────────────────
+  responses:
+    400BadRequest:
+      description: Bad request — missing or wrong Content-Type, malformed JSON
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              error:
+                type: object
+                properties:
+                  code:
+                    type: string
+                    example: BAD_REQUEST
+                  message:
+                    type: string
+                    example: "Content-Type must be application/json"
+          example:
+            error:
+              code: BAD_REQUEST
+              message: "Content-Type must be application/json"
+
+    404NotFound:
+      description: Resource not found
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              error:
+                type: object
+                properties:
+                  code:
+                    type: string
+                    example: NOT_FOUND
+                  message:
+                    type: string
+                    example: "Author with id 99 not found"
+          example:
+            error:
+              code: NOT_FOUND
+              message: "Author with id 99 not found"
+
+    409Conflict:
+      description: Conflict — duplicate value or dependency exists
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              error:
+                type: object
+                properties:
+                  code:
+                    type: string
+                    enum: [CONFLICT, DEPENDENCY_EXISTS]
+                    example: DEPENDENCY_EXISTS
+                  message:
+                    type: string
+          examples:
+            dependency_exists:
+              summary: Author has associated books
+              value:
+                error:
+                  code: DEPENDENCY_EXISTS
+                  message: "Cannot delete author: 3 book(s) are associated with this author"
+            duplicate_isbn:
+              summary: Duplicate ISBN
+              value:
+                error:
+                  code: CONFLICT
+                  message: "A book with ISBN 9780060883287 already exists"
+
+    422Validation:
+      description: Validation failed
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              error:
+                type: object
+                properties:
+                  code:
+                    type: string
+                    example: VALIDATION_ERROR
+                  message:
+                    type: string
+                    example: "Validation failed"
+                  details:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        field:
+                          type: string
+                        message:
+                          type: string
+          example:
+            error:
+              code: VALIDATION_ERROR
+              message: "Validation failed"
+              details:
+                - field: "first_name"
+                  message: "String must contain at least 1 character(s)"
+                - field: "death_year"
+                  message: "death_year must be ≥ birth_year"
+
+    500Internal:
+      description: Unexpected server error
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              error:
+                type: object
+                properties:
+                  code:
+                    type: string
+                    example: INTERNAL_ERROR
+                  message:
+                    type: string
+                    example: "An unexpected error occurred"
+          example:
+            error:
+              code: INTERNAL_ERROR
+              message: "An unexpected error occurred"
+
+# ──────────────────────────────────────────────────────────────────────────────
+# Paths
+# ──────────────────────────────────────────────────────────────────────────────
+paths:
+
+  # ── Authors ─────────────────────────────────────────────────────────────────
+  /authors:
+    get:
+      tags: [Authors]
+      summary: List authors
+      description: |
+        Returns a paginated list of authors. Each author includes a computed `book_count`.
+
+        **curl example:**
+        ```bash
+        curl "http://localhost:3000/api/authors?sort_by=book_count&sort_order=desc&search=garcia"
+        ```
+      parameters:
+        - $ref: '#/components/parameters/PageParam'
+        - $ref: '#/components/parameters/PerPageParam'
+        - name: sort_by
+          in: query
+          description: Field to sort by
+          schema:
+            type: string
+            enum: [last_name, first_name, created_at, book_count]
+            default: last_name
+        - $ref: '#/components/parameters/SortOrderParam'
+        - name: search
+          in: query
+          description: Case-insensitive partial match against first_name and last_name
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Paginated list of authors
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Author'
+                  meta:
+                    $ref: '#/components/schemas/PaginationMeta'
+              example:
+                data:
+                  - id: 1
+                    first_name: "Gabriel"
+                    last_name: "García Márquez"
+                    bio: "Colombian novelist and Nobel Prize laureate."
+                    birth_year: 1927
+                    death_year: 2014
+                    website: null
+                    created_at: "2026-01-10T08:00:00.000Z"
+                    updated_at: "2026-01-10T08:00:00.000Z"
+                    book_count: 5
+                meta:
+                  page: 1
+                  per_page: 20
+                  total_items: 1
+                  total_pages: 1
+        '422':
+          $ref: '#/components/responses/422Validation'
+        '500':
+          $ref: '#/components/responses/500Internal'
+
+    post:
+      tags: [Authors]
+      summary: Create an author
+      description: |
+        Creates a new author record. Author names do not need to be unique.
+
+        **curl example:**
+        ```bash
+        curl -X POST http://localhost:3000/api/authors \
+          -H 'Content-Type: application/json' \
+          -d '{"first_name":"Gabriel","last_name":"García Márquez","birth_year":1927,"death_year":2014}'
+        ```
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateAuthorBody'
+            example:
+              first_name: "Gabriel"
+              last_name: "García Márquez"
+              bio: "Colombian novelist and Nobel Prize laureate."
+              birth_year: 1927
+              death_year: 2014
+              website: "https://example.com"
+      responses:
+        '201':
+          description: Author created
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    $ref: '#/components/schemas/Author'
+              example:
+                data:
+                  id: 1
+                  first_name: "Gabriel"
+                  last_name: "García Márquez"
+                  bio: "Colombian novelist and Nobel Prize laureate."
+                  birth_year: 1927
+                  death_year: 2014
+                  website: "https://example.com"
+                  created_at: "2026-04-03T12:00:00.000Z"
+                  updated_at: "2026-04-03T12:00:00.000Z"
+                  book_count: 0
+        '400':
+          $ref: '#/components/responses/400BadRequest'
+        '422':
+          $ref: '#/components/responses/422Validation'
+        '500':
+          $ref: '#/components/responses/500Internal'
+
+  /authors/{id}:
+    get:
+      tags: [Authors]
+      summary: Get an author
+      description: |
+        Returns a single author with `book_count` and `recent_books` (last 5 books
+        by this author, ordered by `date_added` descending).
+
+        **curl example:**
+        ```bash
+        curl http://localhost:3000/api/authors/1
+        ```
+      parameters:
+        - $ref: '#/components/parameters/AuthorIdPath'
+      responses:
+        '200':
+          description: Author detail with recent books
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    $ref: '#/components/schemas/AuthorDetail'
+              example:
+                data:
+                  id: 1
+                  first_name: "Gabriel"
+                  last_name: "García Márquez"
+                  bio: "Colombian novelist and Nobel Prize laureate."
+                  birth_year: 1927
+                  death_year: 2014
+                  website: null
+                  created_at: "2026-01-10T08:00:00.000Z"
+                  updated_at: "2026-01-10T08:00:00.000Z"
+                  book_count: 5
+                  recent_books:
+                    - id: 7
+                      title: "One Hundred Years of Solitude"
+                      genre: "Fiction"
+                      published_year: 1967
+                      date_added: "2026-03-15T10:22:00.000Z"
+                    - id: 3
+                      title: "Love in the Time of Cholera"
+                      genre: "Fiction"
+                      published_year: 1985
+                      date_added: "2026-02-01T09:00:00.000Z"
+        '404':
+          $ref: '#/components/responses/404NotFound'
+        '500':
+          $ref: '#/components/responses/500Internal'
+
+    put:
+      tags: [Authors]
+      summary: Update an author
+      description: |
+        Partial update — only provided fields are modified. `created_at` is never
+        changed; `updated_at` is set automatically.
+
+        **curl example:**
+        ```bash
+        curl -X PUT http://localhost:3000/api/authors/1 \
+          -H 'Content-Type: application/json' \
+          -d '{"bio":"Updated biography."}'
+        ```
+      parameters:
+        - $ref: '#/components/parameters/AuthorIdPath'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateAuthorBody'
+            example:
+              bio: "Updated biography text."
+              website: "https://new-site.example.com"
+      responses:
+        '200':
+          description: Author updated
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    $ref: '#/components/schemas/Author'
+        '400':
+          $ref: '#/components/responses/400BadRequest'
+        '404':
+          $ref: '#/components/responses/404NotFound'
+        '422':
+          $ref: '#/components/responses/422Validation'
+        '500':
+          $ref: '#/components/responses/500Internal'
+
+    delete:
+      tags: [Authors]
+      summary: Delete an author
+      description: |
+        Deletes an author. Fails with 409 if the author has associated books —
+        reassign or delete those books first.
+
+        **curl example:**
+        ```bash
+        curl -X DELETE http://localhost:3000/api/authors/1
+        ```
+      parameters:
+        - $ref: '#/components/parameters/AuthorIdPath'
+      responses:
+        '204':
+          description: Author deleted (no body)
+        '404':
+          $ref: '#/components/responses/404NotFound'
+        '409':
+          $ref: '#/components/responses/409Conflict'
+        '500':
+          $ref: '#/components/responses/500Internal'
+
+  /authors/{id}/books:
+    get:
+      tags: [Authors]
+      summary: List books by author
+      description: |
+        Returns a paginated list of books belonging to a specific author.
+
+        **curl example:**
+        ```bash
+        curl "http://localhost:3000/api/authors/1/books?sort_by=published_year&sort_order=asc"
+        ```
+      parameters:
+        - $ref: '#/components/parameters/AuthorIdPath'
+        - $ref: '#/components/parameters/PageParam'
+        - $ref: '#/components/parameters/PerPageParam'
+        - name: sort_by
+          in: query
+          schema:
+            type: string
+            enum: [title, published_year, date_added, rating, page_count]
+            default: date_added
+        - $ref: '#/components/parameters/SortOrderParam'
+      responses:
+        '200':
+          description: Paginated list of books
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Book'
+                  meta:
+                    $ref: '#/components/schemas/PaginationMeta'
+        '404':
+          $ref: '#/components/responses/404NotFound'
+        '422':
+          $ref: '#/components/responses/422Validation'
+        '500':
+          $ref: '#/components/responses/500Internal'
+
+  # ── Books ────────────────────────────────────────────────────────────────────
+  /books:
+    get:
+      tags: [Books]
+      summary: List books
+      description: |
+        Returns a paginated list of books. Supports filtering by multiple fields
+        (all filters are ANDed). Each book includes the author's full name as
+        `author_name`.
+
+        **curl example:**
+        ```bash
+        curl "http://localhost:3000/api/books?genre=Fiction&read_status=unread&sort_by=rating&sort_order=desc"
+        ```
+      parameters:
+        - $ref: '#/components/parameters/PageParam'
+        - $ref: '#/components/parameters/PerPageParam'
+        - name: sort_by
+          in: query
+          schema:
+            type: string
+            enum: [title, published_year, date_added, rating, page_count]
+            default: date_added
+        - $ref: '#/components/parameters/SortOrderParam'
+        - name: genre
+          in: query
+          description: Exact match filter
+          schema:
+            type: string
+            enum:
+              - Fiction
+              - Non-Fiction
+              - Science Fiction
+              - Fantasy
+              - Mystery
+              - Thriller
+              - Romance
+              - Horror
+              - Biography
+              - History
+              - Science
+              - Philosophy
+              - Self-Help
+              - Business
+              - Technology
+              - Poetry
+              - Children
+              - Young Adult
+              - Graphic Novel
+              - Other
+        - name: read_status
+          in: query
+          schema:
+            type: string
+            enum: [unread, reading, read]
+        - name: author_id
+          in: query
+          schema:
+            type: integer
+        - name: language
+          in: query
+          description: ISO 639-1 code, exact match
+          schema:
+            type: string
+        - name: rating_min
+          in: query
+          description: Books with rating ≥ this value
+          schema:
+            type: number
+            minimum: 0
+            maximum: 5
+        - name: rating_max
+          in: query
+          description: Books with rating ≤ this value
+          schema:
+            type: number
+            minimum: 0
+            maximum: 5
+        - name: published_year_min
+          in: query
+          description: Books published in or after this year
+          schema:
+            type: integer
+        - name: published_year_max
+          in: query
+          description: Books published in or before this year
+          schema:
+            type: integer
+        - name: search
+          in: query
+          description: Case-insensitive partial match against title and description
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Paginated list of books
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Book'
+                  meta:
+                    $ref: '#/components/schemas/PaginationMeta'
+              example:
+                data:
+                  - id: 7
+                    title: "One Hundred Years of Solitude"
+                    isbn: "9780060883287"
+                    author_id: 1
+                    author_name: "Gabriel García Márquez"
+                    published_year: 1967
+                    genre: "Fiction"
+                    description: null
+                    page_count: 417
+                    language: "es"
+                    rating: 4.5
+                    read_status: "read"
+                    date_added: "2026-03-15T10:22:00.000Z"
+                    created_at: "2026-03-15T10:22:00.000Z"
+                    updated_at: "2026-03-15T10:22:00.000Z"
+                meta:
+                  page: 1
+                  per_page: 20
+                  total_items: 1
+                  total_pages: 1
+        '422':
+          $ref: '#/components/responses/422Validation'
+        '500':
+          $ref: '#/components/responses/500Internal'
+
+    post:
+      tags: [Books]
+      summary: Add a book
+      description: |
+        Adds a book to the library. `author_id` must reference an existing author.
+        `isbn` must be a valid ISBN-13 and unique across all books.
+
+        **curl example:**
+        ```bash
+        curl -X POST http://localhost:3000/api/books \
+          -H 'Content-Type: application/json' \
+          -d '{"title":"One Hundred Years of Solitude","isbn":"9780060883287","author_id":1,"genre":"Fiction","language":"es","rating":4.5,"read_status":"read"}'
+        ```
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateBookBody'
+      responses:
+        '201':
+          description: Book created
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    $ref: '#/components/schemas/BookDetail'
+        '400':
+          $ref: '#/components/responses/400BadRequest'
+        '409':
+          $ref: '#/components/responses/409Conflict'
+        '422':
+          $ref: '#/components/responses/422Validation'
+        '500':
+          $ref: '#/components/responses/500Internal'
+
+  /books/{id}:
+    get:
+      tags: [Books]
+      summary: Get a book
+      description: |
+        Returns a single book with the full author object embedded.
+
+        **curl example:**
+        ```bash
+        curl http://localhost:3000/api/books/7
+        ```
+      parameters:
+        - $ref: '#/components/parameters/BookIdPath'
+      responses:
+        '200':
+          description: Book detail with embedded author
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    $ref: '#/components/schemas/BookDetail'
+        '404':
+          $ref: '#/components/responses/404NotFound'
+        '500':
+          $ref: '#/components/responses/500Internal'
+
+    put:
+      tags: [Books]
+      summary: Update a book
+      description: |
+        Partial update — only provided fields are modified.
+
+        **curl example:**
+        ```bash
+        curl -X PUT http://localhost:3000/api/books/7 \
+          -H 'Content-Type: application/json' \
+          -d '{"read_status":"read","rating":4.5}'
+        ```
+      parameters:
+        - $ref: '#/components/parameters/BookIdPath'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateBookBody'
+      responses:
+        '200':
+          description: Book updated
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    $ref: '#/components/schemas/BookDetail'
+        '400':
+          $ref: '#/components/responses/400BadRequest'
+        '404':
+          $ref: '#/components/responses/404NotFound'
+        '409':
+          $ref: '#/components/responses/409Conflict'
+        '422':
+          $ref: '#/components/responses/422Validation'
+        '500':
+          $ref: '#/components/responses/500Internal'
+
+    delete:
+      tags: [Books]
+      summary: Delete a book
+      description: |
+        Deletes a book and automatically removes it from all collections.
+
+        **curl example:**
+        ```bash
+        curl -X DELETE http://localhost:3000/api/books/7
+        ```
+      parameters:
+        - $ref: '#/components/parameters/BookIdPath'
+      responses:
+        '204':
+          description: Book deleted (no body)
+        '404':
+          $ref: '#/components/responses/404NotFound'
+        '500':
+          $ref: '#/components/responses/500Internal'
+
+  # ── Collections ──────────────────────────────────────────────────────────────
+  /collections:
+    get:
+      tags: [Collections]
+      summary: List collections
+      description: |
+        Returns a paginated list of collections. Each collection includes a
+        computed `book_count`.
+
+        **curl example:**
+        ```bash
+        curl "http://localhost:3000/api/collections?is_public=true&sort_by=book_count&sort_order=desc"
+        ```
+      parameters:
+        - $ref: '#/components/parameters/PageParam'
+        - $ref: '#/components/parameters/PerPageParam'
+        - name: sort_by
+          in: query
+          schema:
+            type: string
+            enum: [name, created_at, book_count]
+            default: name
+        - $ref: '#/components/parameters/SortOrderParam'
+        - name: is_public
+          in: query
+          description: Filter by visibility
+          schema:
+            type: boolean
+        - name: search
+          in: query
+          description: Case-insensitive partial match against name and description
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Paginated list of collections
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Collection'
+                  meta:
+                    $ref: '#/components/schemas/PaginationMeta'
+        '422':
+          $ref: '#/components/responses/422Validation'
+        '500':
+          $ref: '#/components/responses/500Internal'
+
+    post:
+      tags: [Collections]
+      summary: Create a collection
+      description: |
+        Creates a new collection. Collection names must be unique.
+
+        **curl example:**
+        ```bash
+        curl -X POST http://localhost:3000/api/collections \
+          -H 'Content-Type: application/json' \
+          -d '{"name":"Summer Reading 2026","is_public":true}'
+        ```
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateCollectionBody'
+      responses:
+        '201':
+          description: Collection created
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    $ref: '#/components/schemas/CollectionDetail'
+        '400':
+          $ref: '#/components/responses/400BadRequest'
+        '409':
+          $ref: '#/components/responses/409Conflict'
+        '422':
+          $ref: '#/components/responses/422Validation'
+        '500':
+          $ref: '#/components/responses/500Internal'
+
+  /collections/{id}:
+    get:
+      tags: [Collections]
+      summary: Get a collection
+      description: |
+        Returns a collection with its books array, ordered by `position`.
+        Each book includes the author's full name.
+
+        **curl example:**
+        ```bash
+        curl http://localhost:3000/api/collections/3
+        ```
+      parameters:
+        - $ref: '#/components/parameters/CollectionIdPath'
+      responses:
+        '200':
+          description: Collection detail with ordered books
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    $ref: '#/components/schemas/CollectionDetail'
+        '404':
+          $ref: '#/components/responses/404NotFound'
+        '500':
+          $ref: '#/components/responses/500Internal'
+
+    put:
+      tags: [Collections]
+      summary: Update a collection
+      description: |
+        Partial update — only provided fields are modified. Name must remain unique.
+
+        **curl example:**
+        ```bash
+        curl -X PUT http://localhost:3000/api/collections/3 \
+          -H 'Content-Type: application/json' \
+          -d '{"is_public":false}'
+        ```
+      parameters:
+        - $ref: '#/components/parameters/CollectionIdPath'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateCollectionBody'
+      responses:
+        '200':
+          description: Collection updated
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    $ref: '#/components/schemas/CollectionDetail'
+        '400':
+          $ref: '#/components/responses/400BadRequest'
+        '404':
+          $ref: '#/components/responses/404NotFound'
+        '409':
+          $ref: '#/components/responses/409Conflict'
+        '422':
+          $ref: '#/components/responses/422Validation'
+        '500':
+          $ref: '#/components/responses/500Internal'
+
+    delete:
+      tags: [Collections]
+      summary: Delete a collection
+      description: |
+        Deletes the collection and all book–collection associations.
+        The books themselves are NOT deleted.
+
+        **curl example:**
+        ```bash
+        curl -X DELETE http://localhost:3000/api/collections/3
+        ```
+      parameters:
+        - $ref: '#/components/parameters/CollectionIdPath'
+      responses:
+        '204':
+          description: Collection deleted (no body)
+        '404':
+          $ref: '#/components/responses/404NotFound'
+        '500':
+          $ref: '#/components/responses/500Internal'
+
+  /collections/{id}/books:
+    post:
+      tags: [Collections]
+      summary: Add book to collection
+      description: |
+        Adds a book to the collection at the last position (MAX position + 1).
+        Returns the updated collection with all books.
+
+        **curl example:**
+        ```bash
+        curl -X POST http://localhost:3000/api/collections/3/books \
+          -H 'Content-Type: application/json' \
+          -d '{"book_id":42}'
+        ```
+      parameters:
+        - $ref: '#/components/parameters/CollectionIdPath'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AddBookToCollectionBody'
+      responses:
+        '201':
+          description: Book added; returns updated collection
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    $ref: '#/components/schemas/CollectionDetail'
+        '400':
+          $ref: '#/components/responses/400BadRequest'
+        '404':
+          description: Collection or book not found
+          content:
+            application/json:
+              schema:
+                type: object
+              example:
+                error:
+                  code: NOT_FOUND
+                  message: "Book with id 42 not found"
+        '409':
+          description: Book already exists in the collection
+          content:
+            application/json:
+              schema:
+                type: object
+              example:
+                error:
+                  code: CONFLICT
+                  message: "Book 42 is already in collection 3"
+        '422':
+          $ref: '#/components/responses/422Validation'
+        '500':
+          $ref: '#/components/responses/500Internal'
+
+  /collections/{id}/books/{book_id}:
+    delete:
+      tags: [Collections]
+      summary: Remove book from collection
+      description: |
+        Removes the book from the collection. The remaining books' positions are
+        recalculated to stay contiguous (no gaps). The book itself is NOT deleted.
+
+        **curl example:**
+        ```bash
+        curl -X DELETE http://localhost:3000/api/collections/3/books/42
+        ```
+      parameters:
+        - $ref: '#/components/parameters/CollectionIdPath'
+        - name: book_id
+          in: path
+          required: true
+          description: ID of the book to remove
+          schema:
+            type: integer
+      responses:
+        '204':
+          description: Book removed from collection (no body)
+        '404':
+          description: Collection, book, or association not found
+          $ref: '#/components/responses/404NotFound'
+        '500':
+          $ref: '#/components/responses/500Internal'
+
+  /collections/{id}/books/reorder:
+    put:
+      tags: [Collections]
+      summary: Reorder books in collection
+      description: |
+        Sets a new order for books within the collection. `book_ids` must contain
+        exactly the same set of IDs currently in the collection — no additions,
+        removals, or duplicates. Position is assigned by array index (first = 1).
+
+        **curl example:**
+        ```bash
+        curl -X PUT http://localhost:3000/api/collections/3/books/reorder \
+          -H 'Content-Type: application/json' \
+          -d '{"book_ids":[42,17,3,88]}'
+        ```
+      parameters:
+        - $ref: '#/components/parameters/CollectionIdPath'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ReorderBooksBody'
+      responses:
+        '200':
+          description: Books reordered; returns updated collection
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    $ref: '#/components/schemas/CollectionDetail'
+        '400':
+          $ref: '#/components/responses/400BadRequest'
+        '404':
+          $ref: '#/components/responses/404NotFound'
+        '422':
+          description: book_ids set does not match the collection's current book set
+          $ref: '#/components/responses/422Validation'
+        '500':
+          $ref: '#/components/responses/500Internal'
+
+  # ── Search ───────────────────────────────────────────────────────────────────
+  /search:
+    get:
+      tags: [Search]
+      summary: Unified search
+      description: |
+        Searches across books, authors, and collections simultaneously.
+        Results are grouped by type. Use `type` to restrict to a single resource.
+
+        **curl examples:**
+        ```bash
+        # Search everything
+        curl "http://localhost:3000/api/search?q=garcia"
+
+        # Search only authors
+        curl "http://localhost:3000/api/search?q=garcia&type=authors"
+
+        # Paginated search
+        curl "http://localhost:3000/api/search?q=solitude&page=1&per_page=5"
+        ```
+      parameters:
+        - name: q
+          in: query
+          required: true
+          description: Search query string (minimum 2 characters)
+          schema:
+            type: string
+            minLength: 2
+          example: "garcía"
+        - name: type
+          in: query
+          description: Restrict results to a single resource type
+          schema:
+            type: string
+            enum: [books, authors, collections]
+        - $ref: '#/components/parameters/PageParam'
+        - $ref: '#/components/parameters/PerPageParam'
+      responses:
+        '200':
+          description: Search results grouped by resource type
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SearchResult'
+              example:
+                data:
+                  books:
+                    - id: 7
+                      title: "One Hundred Years of Solitude"
+                      author_id: 1
+                      author_name: "Gabriel García Márquez"
+                      genre: "Fiction"
+                      language: "es"
+                      read_status: "read"
+                      date_added: "2026-03-15T10:22:00.000Z"
+                      created_at: "2026-03-15T10:22:00.000Z"
+                      updated_at: "2026-03-15T10:22:00.000Z"
+                  authors:
+                    - id: 1
+                      first_name: "Gabriel"
+                      last_name: "García Márquez"
+                      book_count: 5
+                      created_at: "2026-01-10T08:00:00.000Z"
+                      updated_at: "2026-01-10T08:00:00.000Z"
+                  collections: []
+                meta:
+                  query: "garcía"
+                  total_results: 6
+                  counts:
+                    books: 5
+                    authors: 1
+                    collections: 0
+        '422':
+          description: Query missing or too short (< 2 characters)
+          $ref: '#/components/responses/422Validation'
+        '500':
+          $ref: '#/components/responses/500Internal'
+
+  # ── Stats ────────────────────────────────────────────────────────────────────
+  /stats:
+    get:
+      tags: [Stats]
+      summary: Library statistics
+      description: |
+        Returns aggregate statistics about the library. Computed on the fly.
+
+        **curl example:**
+        ```bash
+        curl http://localhost:3000/api/stats
+        ```
+      responses:
+        '200':
+          description: Library statistics
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    $ref: '#/components/schemas/StatsResult'
+              example:
+                data:
+                  total_books: 142
+                  total_authors: 47
+                  total_collections: 8
+                  books_by_status:
+                    read: 89
+                    reading: 12
+                    unread: 41
+                  books_by_genre:
+                    - genre: "Fiction"
+                      count: 34
+                    - genre: "Science Fiction"
+                      count: 22
+                  books_by_year:
+                    - year: 2025
+                      count: 18
+                    - year: 2024
+                      count: 15
+                  top_authors:
+                    - author_id: 1
+                      author_name: "Stephen King"
+                      book_count: 12
+                    - author_id: 5
+                      author_name: "Ursula K. Le Guin"
+                      book_count: 8
+                  average_rating: 3.7
+                  total_pages: 48291
+                  average_pages_per_book: 340
+                  language_distribution:
+                    - language: "en"
+                      count: 120
+                    - language: "es"
+                      count: 15
+        '500':
+          $ref: '#/components/responses/500Internal'
