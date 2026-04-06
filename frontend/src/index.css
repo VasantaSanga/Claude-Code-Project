@@ -1,0 +1,108 @@
+@import url('https://fonts.googleapis.com/css2?family=Playfair+Display:wght@400;500;600;700&family=Inter:wght@300;400;500;600;700&display=swap');
+@import "tailwindcss";
+
+:root {
+  /* Warm bookshelf palette */
+  --color-primary: #c0753a;
+  --color-primary-hover: #a8622e;
+  --color-primary-light: rgba(192, 117, 58, 0.08);
+  --color-primary-glow: rgba(192, 117, 58, 0.18);
+  --color-accent: #2d6a4f;
+  --color-accent-light: rgba(45, 106, 79, 0.08);
+  --color-danger: #c1453b;
+  --color-danger-hover: #a33830;
+  --color-success: #2d6a4f;
+  --color-warning: #d4a843;
+
+  --color-bg: #faf7f2;
+  --color-bg-secondary: #ffffff;
+  --color-bg-tertiary: #f3efe8;
+  --color-bg-warm: #f5f0e8;
+  --color-text: #2c2418;
+  --color-text-secondary: #7a6e5d;
+  --color-text-tertiary: #a89f91;
+  --color-border: #e8e0d4;
+  --color-border-hover: #d4c9b8;
+
+  --sidebar-width: 16rem;
+  --sidebar-bg: #2c2418;
+  --sidebar-text: #a89f91;
+  --sidebar-text-active: #faf7f2;
+  --sidebar-hover: rgba(255, 255, 255, 0.05);
+  --sidebar-active-bg: rgba(192, 117, 58, 0.2);
+
+  --card-shadow: 0 1px 3px rgba(44, 36, 24, 0.04), 0 1px 2px rgba(44, 36, 24, 0.02);
+  --card-shadow-hover: 0 12px 28px rgba(44, 36, 24, 0.1), 0 4px 10px rgba(44, 36, 24, 0.04);
+
+  --font-display: 'Playfair Display', Georgia, 'Times New Roman', serif;
+  --font-body: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+
+  /* Chart colors */
+  --chart-1: #c0753a;
+  --chart-2: #2d6a4f;
+  --chart-3: #8b5e3c;
+  --chart-4: #d4a843;
+  --chart-5: #6b4226;
+  --chart-6: #4a7c59;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --color-primary: #d4944f;
+    --color-primary-hover: #c0753a;
+    --color-primary-light: rgba(212, 148, 79, 0.1);
+    --color-primary-glow: rgba(212, 148, 79, 0.15);
+    --color-accent: #52b788;
+    --color-accent-light: rgba(82, 183, 136, 0.1);
+    --color-danger: #e06058;
+    --color-danger-hover: #c1453b;
+    --color-success: #52b788;
+    --color-warning: #e8c060;
+
+    --color-bg: #1a1610;
+    --color-bg-secondary: #241f18;
+    --color-bg-tertiary: #2e281f;
+    --color-bg-warm: #2a2318;
+    --color-text: #ede8df;
+    --color-text-secondary: #a89f91;
+    --color-text-tertiary: #6b6256;
+    --color-border: #3a3328;
+    --color-border-hover: #4d4436;
+
+    --sidebar-bg: #151210;
+    --sidebar-text: #8a7e6e;
+    --sidebar-active-bg: rgba(212, 148, 79, 0.15);
+
+    --card-shadow: 0 1px 3px rgba(0, 0, 0, 0.2), 0 1px 2px rgba(0, 0, 0, 0.12);
+    --card-shadow-hover: 0 12px 28px rgba(0, 0, 0, 0.25), 0 4px 10px rgba(0, 0, 0, 0.15);
+  }
+}
+
+* { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  font-family: var(--font-body);
+  background-color: var(--color-bg);
+  color: var(--color-text);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+#root { min-height: 100vh; }
+
+::-webkit-scrollbar { width: 6px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb { background: var(--color-border); border-radius: 3px; }
+::-webkit-scrollbar-thumb:hover { background: var(--color-border-hover); }
+
+@keyframes shimmer {
+  0% { background-position: -200% 0; }
+  100% { background-position: 200% 0; }
+}
+.skeleton {
+  background: linear-gradient(90deg, var(--color-bg-tertiary) 25%, var(--color-border) 50%, var(--color-bg-tertiary) 75%);
+  background-size: 200% 100%;
+  animation: shimmer 1.5s infinite;
+  border-radius: 0.5rem;
+}
